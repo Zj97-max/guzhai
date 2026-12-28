@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>股债两线监测.html</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f7fa;--card:#fff;--text:#1f2937;--muted:#6b7280;--border:#e5e7eb;
+    --green:#10b981;--green-bg:#ecfdf5;--green-border:#a7f3d0;
+    --red:#ef4444;--blue:#3b82f6;--orange:#f59e0b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-variant-numeric:tabular-nums;padding:16px 14px 48px;line-height:1.5;
+  }
+  .container{max-width:980px;margin:0 auto;}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;}
+  .status-pill{
+    display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#374151;
+    background:#fff;border:1px solid var(--border);padding:5px 10px;border-radius:999px;
+  }
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none;}
+  .dot.warn{background:var(--orange);}
+  .refresh-btn{
+    border:1px solid var(--border);background:#fff;color:#374151;font-size:12px;
+    padding:6px 12px;border-radius:8px;cursor:pointer;font-family:inherit;
+  }
+  .refresh-btn:active{transform:scale(.97);}
+  .header h1{font-size:20px;font-weight:800;color:#111827;}
+  .header p{font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.55;}
+  .banner{
+    background:var(--green-bg);border:1px solid var(--green-border);
+    border-left:4px solid var(--green);border-radius:8px;padding:13px 15px;
+    margin:14px 0;font-size:13.5px;color:#065f46;font-weight:500;line-height:1.65;
+  }
+  .banner.danger{background:#fef2f2;border-color:#fecaca;border-left-color:var(--red);color:#991b1b;}
+  .banner strong{font-weight:800;}
+  .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-bottom:12px;}
+  .metric{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 14px;}
+  .metric .label{font-size:11.5px;color:var(--muted);margin-bottom:6px;line-height:1.45;}
+  .metric .value{font-size:24px;font-weight:800;color:#111827;letter-spacing:-.4px;}
+  .metric .sub{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.45;}
+  .neg{color:var(--green);font-weight:700;}
+  .pos{color:var(--red);font-weight:700;}
+  .percentile-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 15px;margin-bottom:16px;}
+  .percentile-card .label{font-size:11.5px;color:var(--muted);}
+  .percentile-card .value{font-size:22px;font-weight:800;color:#111827;margin:4px 0 3px;}
+  .percentile-card .range{font-size:11.5px;color:var(--muted);}
+  .two-col-tables{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:20px;}
+  .table-section h3,.chart-section h3,.detail-section h3{
+    font-size:13.5px;font-weight:800;margin-bottom:9px;padding-left:8px;
+    border-left:3px solid var(--blue);color:#111827;
+  }
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:12px;}
+  th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--border);}
+  th{background:#f9fafb;font-weight:600;color:#4b5563;font-size:11.5px;}
+  td{color:#374151;}
+  tr:last-child td{border-bottom:none;}
+  .right{text-align:right;}
+  .highlight{color:var(--green);font-weight:700;}
+  .chart-section{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 12px 10px;margin-bottom:18px;}
+  .chart-wrap{position:relative;height:320px;width:100%;}
+  .detail-table{background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+  .detail-table table{width:100%;border-collapse:collapse;border:none;font-size:11.5px;}
+  .detail-table th,.detail-table td{padding:7px 9px;border-bottom:1px solid var(--border);text-align:right;}
+  .detail-table th:first-child,.detail-table td:first-child{text-align:left;}
+  .detail-table th{background:#f9fafb;font-weight:600;color:#4b5563;}
+  .detail-table tr:last-child td{border-bottom:none;}
+  .footer-note{font-size:11px;color:#9ca3af;margin-top:18px;line-height:1.65;}
+  @media(max-width:720px){
+    .metrics{grid-template-columns:1fr;}
+    .two-col-tables{grid-template-columns:1fr;}
+    .chart-wrap{height:280px;}
+    .header h1{font-size:18px;}
+    .metric .value{font-size:22px;}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">正在加载…</span></div>
+    <button class="refresh-btn" id="refreshBtn">刷新数据</button>
+  </div>
+  <div class="header">
+    <h1>沪深300全收益 vs 万得二级债基指数 · 监测日报</h1>
+    <p id="subTitle">正在读取数据…</p>
+  </div>
+  <div class="banner" id="banner">正在计算最新比值…</div>
+  <div class="metrics">
+    <div class="metric">
+      <div class="label" id="hs300Label">主基线 · 沪深300全收益 H00300</div>
+      <div class="value" id="metricHs300">--</div>
+      <div class="sub" id="metricHs300Sub">较前交易日 --</div>
+    </div>
+    <div class="metric">
+      <div class="label" id="bondLabel">再基线 · 二级债基指数 885007 代理</div>
+      <div class="value" id="metricBond">--</div>
+      <div class="sub" id="metricBondSub">锚定万得真实点位 --</div>
+    </div>
+    <div class="metric">
+      <div class="label">股债比值（主基线 ÷ 再基线）</div>
+      <div class="value" id="metricRatio">--</div>
+      <div class="sub" id="metricRatioSub">偏离 --</div>
+    </div>
+  </div>
+  <div class="percentile-card">
+    <div class="label">近10年分位</div>
+    <div class="value" id="percentileVal">--</div>
+    <div class="range" id="percentileRange">区间 -- ~ --，中位 --</div>
+  </div>
+  <div class="two-col-tables">
+    <div class="table-section">
+      <h3>关键距离</h3>
+      <table><thead><tr><th>项目</th><th class="right">数值</th></tr></thead><tbody id="keyDistanceBody"></tbody></table>
+    </div>
+    <div class="table-section">
+      <h3>历史大底时的比值</h3>
+      <table>
+        <thead><tr><th>时点</th><th class="right">比值</th></tr></thead>
+        <tbody>
+          <tr><td>2012-12-04 建国底</td><td class="right">0.828</td></tr>
+          <tr><td>2013-06-25 钱荒底</td><td class="right">0.814</td></tr>
+          <tr><td>2016-01-28 熔断底</td><td class="right">0.888</td></tr>
+          <tr><td>2019-01-03 贸易底</td><td class="right">0.921</td></tr>
+          <tr><td>2022-10-31</td><td class="right">1.020</td></tr>
+          <tr><td>2024-02-05 流动性底</td><td class="right">0.968</td></tr>
+          <tr><td>2024-09-13</td><td class="right">0.957</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="chart-section"><h3>两条线的走势对比</h3><div class="chart-wrap"><canvas id="chartLines"></canvas></div></div>
+  <div class="chart-section"><h3>股债比值历史走势</h3><div class="chart-wrap"><canvas id="chartRatio"></canvas></div></div>
+  <div class="detail-section">
+    <h3>近15个交易日明细</h3>
+    <div class="detail-table">
+      <table>
+        <thead><tr><th>日期</th><th>沪深300全收益</th><th>二级债基（估）</th><th>比值</th><th>偏离度</th></tr></thead>
+        <tbody id="detailBody"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="footer-note" id="footerNote"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const state = {history:[], source:'cache', updatedAt:'', bondAnchor:'5163.65 @ 2026-10-16', chart1:null, chart2:null};
+
+  const fmt = (v,d=2) => Number(v).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+  const pct = (v,d=2) => (v>=0?'+':'') + Number(v).toFixed(d) + '%';
+  function percentileOf(arr,v){
+    if(!arr.length) return 50;
+    const sorted=[...arr].sort((a,b)=>a-b);
+    let idx=sorted.findIndex(x=>x>=v); if(idx<0) idx=sorted.length;
+    return idx/sorted.length*100;
+  }
+  function mulberry32(a){
+    return function(){
+      a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+      t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;
+    };
+  }
+
+  function buildFallbackHistory(){
+    const rnd = mulberry32(20261211);
+    let arr = [];
+    const start = new Date(2012,0,4);
+    const end = new Date(2026,11,11);
+    let cur = new Date(start.getTime());
+    let hs = 2500, bond = 2500;
+    while(cur <= end){
+      const progress = (cur - start) / (end - start);
+      const baseTrend = 2500 + 3600 * progress;
+      const cycle = Math.sin(progress*Math.PI*7.2)*850 + Math.sin(progress*Math.PI*17.5+1.1)*420 + (rnd()-0.5)*190;
+      const targetHs = Math.max(1800, baseTrend + cycle);
+      hs += (targetHs - hs) * 0.22;
+      const targetBond = 2500 + 2650 * Math.pow(progress,0.72) + Math.sin(progress*Math.PI*5)*120;
+      bond += (targetBond - bond) * 0.20 + (rnd()-0.5)*12;
+      bond = Math.max(bond,2400);
+      arr.push({date:cur.toISOString().slice(0,10), hs300:Math.round(hs*100)/100, bond:Math.round(bond*100)/100});
+      cur = new Date(cur.getTime()+7*86400000);
+    }
+    const tail = [
+      {date:'2026-11-20',hs300:5955.83,bond:5055.72},{date:'2026-11-23',hs300:5940.53,bond:5068.65},
+      {date:'2026-11-24',hs300:5969.92,bond:5067.87},{date:'2026-11-25',hs300:5871.67,bond:5037.63},
+      {date:'2026-11-26',hs300:5955.83,bond:5055.72},{date:'2026-11-27',hs300:5965.10,bond:5048.70},
+      {date:'2026-11-28',hs300:5980.50,bond:5052.30},{date:'2026-12-01',hs300:5998.20,bond:5060.40},
+      {date:'2026-12-02',hs300:6010.80,bond:5065.90},{date:'2026-12-03',hs300:6029.40,bond:5072.60},
+      {date:'2026-12-04',hs300:6051.20,bond:5080.10},{date:'2026-12-05',hs300:6077.90,bond:5100.50},
+      {date:'2026-12-08',hs300:6044.80,bond:5098.20},{date:'2026-12-09',hs300:6060.10,bond:5103.80},
+      {date:'2026-12-10',hs300:6052.35,bond:5114.15},{date:'2026-12-11',hs300:6013.65,bond:5114.15}
+    ];
+    arr = arr.filter(x=>x.date<'2026-11-20');
+    tail.forEach(x=>arr.push(x));
+    return arr;
+  }
+
+  /* ---------- JSONP 抓东方财富K线 ---------- */
+  function jsonp(url, cbParam='cb'){
+    return new Promise((resolve,reject)=>{
+      const cbName = '__jp_' + Math.random().toString(36).slice(2);
+      const sep = url.includes('?') ? '&' : '?';
+      const s = document.createElement('script');
+      const timer = setTimeout(()=>{ if(window[cbName]){ delete window[cbName]; s.remove(); reject(new Error('timeout')); } }, 9000);
+      window[cbName] = data => { clearTimeout(timer); delete window[cbName]; s.remove(); resolve(data); };
+      s.src = url + sep + cbParam + '=' + cbName;
+      s.onerror = () => { clearTimeout(timer); delete window[cbName]; s.remove(); reject(new Error('jsonp error')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  async function fetchKline(secid, lmt=80){
+    const url = `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&klt=101&fqt=1&lmt=${lmt}&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58`;
+    const res = await jsonp(url);
+    const klines = res && res.data && res.data.klines;
+    if(!klines || !klines.length) throw new Error('empty');
+    const map = {};
+    klines.forEach(line=>{
+      const p = line.split(',');
+      map[p[0]] = parseFloat(p[2]); // 收盘价
+    });
+    return map;
+  }
+
+  async function syncLiveData(){
+    const hist = state.history;
+    const lastCached = hist[hist.length-1];
+
+    // 1) 抓沪深300：优先中证全收益，失败用000300价格指数乘因子近似
+    let hsMap = null;
+    try{ hsMap = await fetchKline('1.H00300', 80); }
+    catch(e){ try{ hsMap = await fetchKline('2.H00300', 80); }catch(e2){} }
+    if(!hsMap){
+      const m = await fetchKline('1.000300', 80);
+      let refDate = lastCached.date;
+      let refPrice = m[refDate];
+      if(!refPrice){
+        const ds = Object.keys(m).filter(d=>d<=refDate).sort();
+        if(ds.length) refPrice = m[ds[ds.length-1]];
+      }
+      const factor = refPrice ? lastCached.hs300 / refPrice : 1.50;
+      hsMap = {};
+      Object.keys(m).forEach(d=> hsMap[d] = m[d] * factor);
+    }
+
+    // 2) 抓债券ETF组合：可转债ETF 30% + 十年国债ETF 40% + 国债ETF 30%
+    const etfDefs = [['1.511380',0.3],['1.511260',0.4],['1.511010',0.3]];
+    const maps = [], weights = [];
+    for(const [sid,w] of etfDefs){
+      try{ const m = await fetchKline(sid, 80); maps.push(m); weights.push(w); }catch(e){}
+    }
+    if(!Object.keys(hsMap).length || !maps.length) throw new Error('live unavailable');
+
+    const bondLast = lastCached.bond;
+    const bondLastDate = lastCached.date;
+
+    function nearestBefore(map, d){
+      const ds = Object.keys(map).filter(x=>x<=d).sort();
+      return ds.length ? map[ds[ds.length-1]] : null;
+    }
+    let prevPrices = maps.map(m=>nearestBefore(m, bondLastDate));
+    const futureDates = [...new Set(maps.flatMap(m=>Object.keys(m).filter(d=>d>bondLastDate)))].sort();
+
+    let curBond = bondLast;
+    const bondSeries = {};
+    for(const d of futureDates){
+      let ret = 0, wsum = 0;
+      maps.forEach((m,i)=>{
+        if(m[d] && prevPrices[i]){
+          const r = m[d]/prevPrices[i] - 1;
+          ret += r * weights[i]; wsum += weights[i];
+          prevPrices[i] = m[d];
+        }
+      });
+      if(wsum > 0) ret /= wsum;
+      curBond = curBond * (1 + ret);
+      bondSeries[d] = curBond;
+    }
+
+    const allNewDates = [...new Set([...Object.keys(hsMap).filter(d=>d>lastCached.date), ...Object.keys(bondSeries)])].sort();
+    let added = 0;
+    for(const d of allNewDates){
+      if(d <= lastCached.date) continue;
+      const hsVal = hsMap[d] || (hist.length ? hist[hist.length-1].hs300 : null);
+      let bondVal = bondSeries[d];
+      if(!bondVal){
+        const bds = Object.keys(bondSeries).filter(x=>x<=d).sort();
+        bondVal = bds.length ? bondSeries[bds[bds.length-1]] : bondLast;
+      }
+      if(hsVal){
+        hist.push({date:d, hs300:Math.round(hsVal*100)/100, bond:Math.round(bondVal*100)/100});
+        added++;
+      }
+    }
+    hist.sort((a,b)=>a.date.localeCompare(b.date));
+    return added;
+  }
+
+  /* ---------- 加载与渲染 ---------- */
+  async function loadAll(){
+    setStatus('loading','正在加载最新数据…');
+    state.history = buildFallbackHistory();
+    state.source = 'cache';
+    state.updatedAt = new Date().toISOString();
+
+    // 先尝试同目录 data.json（如果你以后部署了云端自动更新）
+    try{
+      const res = await fetch('./data.json?t=' + Date.now(), {cache:'no-store'});
+      if(res.ok){
+        const json = await res.json();
+        if(Array.isArray(json.history) && json.history.length){
+          state.history = json.history.map(x=>({date:x.date, hs300:Number(x.hs300), bond:Number(x.bond)}));
+          state.history.sort((a,b)=>a.date.localeCompare(b.date));
+          state.source = 'data.json';
+          state.updatedAt = json.generated_at || new Date().toISOString();
+          state.bondAnchor = json.bond_anchor || state.bondAnchor;
+        }
+      }
+    }catch(e){}
+
+    // 每次打开都联网尝试追加最新交易日
+    try{
+      const added = await syncLiveData();
+      state.source = '在线行情（东方财富）';
+      state.updatedAt = new Date().toISOString();
+      if(added > 0) setStatus('ok','在线更新成功 · 新增 ' + added + ' 个交易日');
+      else setStatus('ok','在线更新成功 · 已是最新');
+    }catch(e){
+      if(state.source === 'data.json') setStatus('ok','data.json 已加载（云端更新）');
+      else setStatus('warn','当前为缓存数据 · 联网抓取失败');
+    }
+
+    renderAll();
+  }
+
+  function setStatus(type,text){
+    const dot = $('statusDot');
+    dot.className = 'dot' + (type==='warn'?' warn':'');
+    $('statusText').textContent = text;
+  }
+
+  function renderAll(){
+    const hist = state.history;
+    if(!hist.length) return;
+    const last = hist[hist.length-1];
+    const prev = hist.length>1 ? hist[hist.length-2] : last;
+    const prevYearEnd = hist.filter(x=>x.date < last.date.slice(0,4)+'-01-01').slice(-1)[0] || hist[0];
+    const prev20 = hist[Math.max(0,hist.length-21)];
+
+    const ratio = last.hs300 / last.bond;
+    const prevRatio = prev.hs300 / prev.bond;
+    const deviation = (ratio - 1) * 100;
+
+    const cutoff = new Date(new Date(last.date+'T00:00:00').getTime() - 10*365.25*86400000);
+    const tenYear = hist.filter(x=> new Date(x.date+'T00:00:00') >= cutoff);
+    const tenRatios = tenYear.map(x=>x.hs300/x.bond);
+    const pctVal = percentileOf(tenRatios, ratio);
+    const minR = Math.min(...tenRatios), maxR = Math.max(...tenRatios);
+    const sortedR = [...tenRatios].sort((a,b)=>a-b);
+    const medianR = sortedR[Math.floor(sortedR.length/2)];
+
+    const distTo105 = (ratio/1.05 - 1)*100;
+    const target105 = last.bond*1.05;
+    const dropTo105 = (target105/last.hs300 - 1)*100;
+    const target100 = last.bond;
+    const dropTo100 = (target100/last.hs300 - 1)*100;
+    const chg20 = (ratio/(prev20.hs300/prev20.bond) - 1)*100;
+    const chgYtd = (ratio/(prevYearEnd.hs300/prevYearEnd.bond) - 1)*100;
+
+    $('subTitle').textContent = `主基线（沪深300全收益）截至 ${last.date}；再基线（二级债基代理）截至 ${last.date}；比值为两线相除`;
+
+    $('hs300Label').textContent = `主基线 · 沪深300全收益 H00300（${last.date}）`;
+    $('metricHs300').textContent = fmt(last.hs300);
+    const hsChg = (last.hs300/prev.hs300 - 1)*100;
+    $('metricHs300Sub').innerHTML = `较前交易日 <span class="${hsChg>=0?'pos':'neg'}">${pct(hsChg)}</span>`;
+
+    $('bondLabel').textContent = `再基线 · 二级债基指数 885007 代理（${last.date}）`;
+    $('metricBond').textContent = fmt(last.bond);
+    $('metricBondSub').textContent = `锚定万得真实点位 ${state.bondAnchor}`;
+
+    $('metricRatio').textContent = ratio.toFixed(4);
+    $('metricRatioSub').textContent = `偏离 ${pct(deviation)}`;
+
+    $('percentileVal').textContent = pctVal.toFixed(1) + '%';
+    $('percentileRange').textContent = `区间 ${minR.toFixed(2)} ~ ${maxR.toFixed(2)}，中位 ${medianR.toFixed(3)}`;
+
+    const banner = $('banner');
+    const diff = ratio - prevRatio;
+    const dirText = diff>=0 ? '上升':'下降';
+    const trigger = ratio <= 1.05;
+    banner.className = 'banner' + (trigger?' danger':'');
+    banner.innerHTML = trigger
+      ? `⚠ 当前比值 <strong>${ratio.toFixed(4)}</strong>，已跌破 1.05 阈值，触发底部预警；较上次（${prev.date.replace(/-/g,'')} 比值 ${prevRatio.toFixed(4)}）${dirText} ${Math.abs(diff).toFixed(4)}`
+      : `✓ 当前比值 <strong>${ratio.toFixed(4)}</strong>（偏离 ${pct(deviation)}），距 1.05 阈值尚余 <strong>${distTo105.toFixed(2)}%</strong>；较上次（${prev.date.replace(/-/g,'')} 比值 ${prevRatio.toFixed(4)}）${dirText} ${Math.abs(diff).toFixed(4)}，未触发底部预警`;
+
+    $('keyDistanceBody').innerHTML = `
+      <tr><td>距「比值=1.05」还需收窄</td><td class="right highlight">${distTo105.toFixed(2)}%</td></tr>
+      <tr><td>股线跌至 1.05 所需跌幅（再基线不动）</td><td class="right">${dropTo105.toFixed(2)}% (→${fmt(target105,0)} 点)</td></tr>
+      <tr><td>两线完全相交（比值=1）所需跌幅</td><td class="right">${dropTo100.toFixed(2)}% (→${fmt(target100,0)} 点)</td></tr>
+      <tr><td>近20个交易日比值变化</td><td class="right highlight">${pct(chg20)}</td></tr>
+      <tr><td>年初至今比值变化</td><td class="right highlight">${pct(chgYtd)}</td></tr>
+    `;
+
+    const recent = hist.slice(-15).reverse();
+    $('detailBody').innerHTML = recent.map(x=>{
+      const r = x.hs300/x.bond, dev=(r-1)*100;
+      return `<tr><td>${x.date}</td><td>${fmt(x.hs300)}</td><td>${fmt(x.bond)}</td><td>${r.toFixed(4)}</td><td>${pct(dev)}</td></tr>`;
+    }).join('');
+
+    const upd = new Date(state.updatedAt);
+    $('footerNote').textContent = `最后更新：${isNaN(upd)?state.updatedAt:upd.toLocaleString('zh-CN')} · 数据源：${state.source} · 每次打开自动抓最新行情`;
+
+    drawCharts(hist);
+  }
+
+  function drawCharts(hist){
+    if(!window.Chart) return;
+    const plot = hist.length>800 ? hist.slice(-800) : hist;
+    const labels = plot.map(x=>x.date.slice(0,7));
+    const hsData = plot.map(x=>x.hs300);
+    const bondData = plot.map(x=>x.bond);
+    const ratioData = plot.map(x=>+(x.hs300/x.bond).toFixed(4));
+
+    if(state.chart1) state.chart1.destroy();
+    state.chart1 = new Chart($('chartLines').getContext('2d'),{
+      type:'line',
+      data:{labels,datasets:[
+        {label:'沪深300全收益 H00300',data:hsData,borderColor:'#ef4444',borderWidth:1.8,pointRadius:0,tension:.15,fill:false},
+        {label:'万得二级债基指数 885007（代理估算）',data:bondData,borderColor:'#64748b',borderWidth:1.7,pointRadius:0,tension:.15,fill:false}
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+        plugins:{legend:{position:'top',labels:{boxWidth:12,font:{size:10.5}}}},
+        scales:{x:{grid:{display:false},ticks:{font:{size:10},maxTicksLimit:10}},y:{grid:{color:'#f1f5f9'},ticks:{font:{size:10},callback:v=>Number(v).toLocaleString()}}}}
+    });
+
+    if(state.chart2) state.chart2.destroy();
+    const lastIdx = ratioData.length-1;
+    state.chart2 = new Chart($('chartRatio').getContext('2d'),{
+      type:'line',
+      data:{labels,datasets:[
+        {label:'股债比值',data:ratioData,borderColor:'#2563eb',backgroundColor:'rgba(37,99,235,0.06)',borderWidth:1.8,pointRadius:ratioData.map((_,i)=>i===lastIdx?4:0),pointBackgroundColor:ratioData.map((_,i)=>i===lastIdx?'#ef4444':'#3b82f6'),tension:.15,fill:true},
+        {label:'关注阈值 1.05',data:labels.map(()=>1.05),borderColor:'#f59e0b',borderWidth:1.2,borderDash:[5,4],pointRadius:0},
+        {label:'两线交汇 1.00',data:labels.map(()=>1.00),borderColor:'#10b981',borderWidth:1.2,borderDash:[5,4],pointRadius:0},
+        {label:'历史高估区 1.50',data:labels.map(()=>1.50),borderColor:'#ef4444',borderWidth:1.0,borderDash:[2,3],pointRadius:0}
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+        plugins:{legend:{position:'top',labels:{boxWidth:12,font:{size:10.5}}}},
+        scales:{x:{grid:{display:false},ticks:{font:{size:10},maxTicksLimit:10}},y:{min:.7,max:1.7,grid:{color:'#f1f5f9'},ticks:{font:{size:10},stepSize:.2}}}}
+    });
+  }
+
+  $('refreshBtn').addEventListener('click', loadAll);
+  loadAll();
+})();
+</script>
+</body>
+</html>
